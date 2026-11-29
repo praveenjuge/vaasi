@@ -63,7 +63,7 @@ protocol AudioSource: AnyObject {
 @MainActor
 final class MicrophoneSource: AudioSource {
     private let engine = AVAudioEngine()
-    private let device: AudioInputDevice
+    let device: AudioInputDevice
     private let noiseSuppression: Bool
     private var configObserver: (any NSObjectProtocol)?
     private var sink: AudioSink?
@@ -88,10 +88,16 @@ final class MicrophoneSource: AudioSource {
         self.sink = sink
         try startEngine()
         configObserver = NotificationCenter.default.addObserver(
-            forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
+            forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
         ) { [weak self] _ in
             // Sample rate or route changed underneath us: rebuild the tap.
-            MainActor.assumeIsolated { try? self?.restart() }
+            // Hop to the main actor without waiting: the engine's queue blocks
+            // while it posts this, and freeing an engine on the main thread
+            // waits for that queue, so a synchronous main-queue observer deadlocks.
+            Task { @MainActor in
+                guard let self, self.configObserver != nil else { return }
+                try? self.restart()
+            }
         }
     }
 
@@ -102,9 +108,17 @@ final class MicrophoneSource: AudioSource {
         }
         if let unit = input.audioUnit {
             // Listen to the microphone picked in Settings, not just the system default.
+            // The voice-processing unit drives both devices: element 0 is the
+            // output and element 1 the input, and both must be set. Putting the
+            // mic on element 0 makes it the output, which fails with -10875 for
+            // input-only mics such as a MacBook's.
+            let size = UInt32(MemoryLayout<AudioDeviceID>.size)
+            if noiseSuppression, var outputID = AudioDevices.systemDefault(kAudioHardwarePropertyDefaultOutputDevice) {
+                AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &outputID, size)
+            }
             var deviceID = device.id
-            AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
-                                 &deviceID, UInt32(MemoryLayout<AudioDeviceID>.size))
+            AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global,
+                                 noiseSuppression ? 1 : 0, &deviceID, size)
         }
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { throw AudioInputError.noInputDevice }

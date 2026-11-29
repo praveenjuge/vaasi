@@ -341,8 +341,12 @@ final class PrompterController {
     private func inputDevicesChanged() {
         // Hot-swap: rebuild the input on the newly resolved device.
         guard isActive, engine.mode == .voice, options.synthesizedAudio == nil else { return }
+        let device = devices.resolve(uid: preferences.microphoneUID)
+        // Voice processing adds and removes its own aggregate devices; those
+        // changes leave the mic as it was, so keep the running input.
+        if let device, (audioSource as? MicrophoneSource)?.device == device { return }
         audioSource?.stop()
-        guard let device = devices.resolve(uid: preferences.microphoneUID) else { return }
+        guard let device else { return }
         let source = MicrophoneSource(device: device, noiseSuppression: preferences.noiseSuppression)
         audioSource = source
         let slot = feederSlot

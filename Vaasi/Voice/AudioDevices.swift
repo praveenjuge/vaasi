@@ -46,7 +46,7 @@ final class AudioDevices {
                   let name = AudioDevices.string(id, kAudioObjectPropertyName) else { return nil }
             return AudioInputDevice(id: id, uid: uid, name: name)
         }
-        defaultInputID = AudioDevices.systemDefaultInput()
+        defaultInputID = AudioDevices.systemDefault(kAudioHardwarePropertyDefaultInputDevice)
     }
 
     /// The device a session should use: the chosen one if it's still plugged in,
@@ -69,8 +69,9 @@ final class AudioDevices {
         return ids
     }
 
-    private static func systemDefaultInput() -> AudioDeviceID? {
-        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultInputDevice,
+    /// The system default input or output device, by its hardware property selector.
+    static func systemDefault(_ selector: AudioObjectPropertySelector) -> AudioDeviceID? {
+        var address = AudioObjectPropertyAddress(mSelector: selector,
                                                  mScope: kAudioObjectPropertyScopeGlobal,
                                                  mElement: kAudioObjectPropertyElementMain)
         var id = AudioDeviceID(0)
