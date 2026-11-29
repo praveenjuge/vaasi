@@ -69,9 +69,11 @@ final class PrompterFlowTests: VaasiUITestCase {
         startPrompter()
         waitForState("running") { $0["phase"] == "running" }
         XCTAssertEqual(state()["speed"], "30")
-        app.typeKey(.rightArrow, modifierFlags: .shift)
+        // Arrow keys on a real keyboard carry Fn, and the Carbon hot keys only
+        // match arrow presses that do; XCTest doesn't add it on its own.
+        app.typeKey(.rightArrow, modifierFlags: [.shift, .function])
         waitForState("faster") { $0["speed"] == "36" }
-        for _ in 0..<20 { app.typeKey(.leftArrow, modifierFlags: .shift) }
+        for _ in 0..<20 { app.typeKey(.leftArrow, modifierFlags: [.shift, .function]) }
         waitForState("slowest step") { $0["speed"] == "4" }
     }
 
@@ -82,9 +84,9 @@ final class PrompterFlowTests: VaasiUITestCase {
         startPrompter()
         waitForState("running") { $0["phase"] == "running" }
         XCTAssertEqual(number("offset"), 0)
-        app.typeKey(.downArrow, modifierFlags: .shift)
+        app.typeKey(.downArrow, modifierFlags: [.shift, .function])
         let moved = waitForState("forward a line") { Double($0["offset"] ?? "0") ?? 0 > 10 }
-        app.typeKey(.upArrow, modifierFlags: .shift)
+        app.typeKey(.upArrow, modifierFlags: [.shift, .function])
         waitForState("back a line") { (Double($0["offset"] ?? "0") ?? 0) < (Double(moved["offset"] ?? "0") ?? 0) }
     }
 
@@ -98,7 +100,7 @@ final class PrompterFlowTests: VaasiUITestCase {
         XCTAssertTrue(next.waitForExistence(timeout: 5))
         next.click()
         waitForState("second cue") { $0["section"] == "2/4" }
-        app.typeKey(.downArrow, modifierFlags: [.option, .shift])
+        app.typeKey(.downArrow, modifierFlags: [.option, .shift, .function])
         waitForState("third cue by shortcut") { $0["section"] == "3/4" }
 
         let menu = app.descendants(matching: .any)["cue.menu"].firstMatch

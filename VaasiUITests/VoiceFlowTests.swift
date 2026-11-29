@@ -1,3 +1,4 @@
+import Speech
 import XCTest
 
 /// Voice features driven by synthesized speech that runs through the real
@@ -27,7 +28,8 @@ final class VoiceFlowTests: VaasiUITestCase {
         XCTAssertEqual(number("offset"), held, accuracy: 1, "Holds when you stop talking")
     }
 
-    func testFollowsYourPlaceWithSpeechRecognition() {
+    func testFollowsYourPlaceWithSpeechRecognition() throws {
+        try XCTSkipUnless(SpeechTranscriber.isAvailable, "Needs on-device speech recognition")
         launch(defaults: ["scrollMode": "voice", "adaptiveTempo": "YES", "speedIndex": "0"],
                audio: "silence:1|speak:\(welcomeOpening)|silence:60")
         select(note: "Welcome")
