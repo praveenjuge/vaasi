@@ -62,15 +62,17 @@ protocol AudioSource: AnyObject {
 /// Captures a microphone through AVAudioEngine.
 @MainActor
 final class MicrophoneSource: AudioSource {
-    private let engine = AVAudioEngine()
+    private var engine = AVAudioEngine()
     let device: AudioInputDevice
-    private let noiseSuppression: Bool
+    /// Noise suppression through voice processing, until it fails and the
+    /// source falls back to plain capture.
+    private var voiceProcessing: Bool
     private var configObserver: (any NSObjectProtocol)?
     private var sink: AudioSink?
 
     init(device: AudioInputDevice, noiseSuppression: Bool) {
         self.device = device
-        self.noiseSuppression = noiseSuppression
+        self.voiceProcessing = noiseSuppression
     }
 
     var inputName: String { device.name }
@@ -88,22 +90,45 @@ final class MicrophoneSource: AudioSource {
         self.sink = sink
         try startEngine()
         configObserver = NotificationCenter.default.addObserver(
-            forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
-        ) { [weak self] _ in
+            // Any engine: falling back to plain capture replaces it.
+            forName: .AVAudioEngineConfigurationChange, object: nil, queue: nil
+        ) { [weak self] note in
             // Sample rate or route changed underneath us: rebuild the tap.
             // Hop to the main actor without waiting: the engine's queue blocks
             // while it posts this, and freeing an engine on the main thread
             // waits for that queue, so a synchronous main-queue observer deadlocks.
+            let sender = note.object.map { ObjectIdentifier($0 as AnyObject) }
             Task { @MainActor in
-                guard let self, self.configObserver != nil else { return }
+                guard let self, self.configObserver != nil, sender == ObjectIdentifier(self.engine) else { return }
                 try? self.restart()
             }
         }
     }
 
     private func startEngine() throws {
+        do {
+            try configureAndStartEngine()
+        } catch where voiceProcessing {
+            // Voice processing can't pair every mic with every output, such as
+            // an AirPods mic with MacBook speakers. Listen without it instead.
+            engine.stop()
+            engine.inputNode.removeTap(onBus: 0)
+            engine = AVAudioEngine()
+            voiceProcessing = false
+            try configureAndStartEngine()
+        }
+    }
+
+    private func configureAndStartEngine() throws {
+        let outputID = AudioDevices.systemDefault(kAudioHardwarePropertyDefaultOutputDevice)
+        // Without an output device, enabling voice processing raises an
+        // exception rather than throwing, so don't try.
+        if voiceProcessing, outputID == nil { voiceProcessing = false }
+        // An engine that ran voice processing captures nothing once it's
+        // turned off, so plain capture needs a new one.
+        if !voiceProcessing, engine.inputNode.isVoiceProcessingEnabled { engine = AVAudioEngine() }
         let input = engine.inputNode
-        if noiseSuppression {
+        if voiceProcessing, !input.isVoiceProcessingEnabled {
             try input.setVoiceProcessingEnabled(true)
         }
         if let unit = input.audioUnit {
@@ -113,12 +138,12 @@ final class MicrophoneSource: AudioSource {
             // mic on element 0 makes it the output, which fails with -10875 for
             // input-only mics such as a MacBook's.
             let size = UInt32(MemoryLayout<AudioDeviceID>.size)
-            if noiseSuppression, var outputID = AudioDevices.systemDefault(kAudioHardwarePropertyDefaultOutputDevice) {
+            if voiceProcessing, var outputID {
                 AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &outputID, size)
             }
             var deviceID = device.id
             AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global,
-                                 noiseSuppression ? 1 : 0, &deviceID, size)
+                                 voiceProcessing ? 1 : 0, &deviceID, size)
         }
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { throw AudioInputError.noInputDevice }
