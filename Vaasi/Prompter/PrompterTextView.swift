@@ -53,6 +53,17 @@ final class PrompterTextHost: NSScrollView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    // The text can't be selected, so a drag on it moves the floating window.
+    // Take clicks from the text view to handle them here.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        super.hitTest(point) == nil ? nil : self
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let window, window.isMovableByWindowBackground else { return super.mouseDown(with: event) }
+        window.performDrag(with: event)
+    }
+
     func configure(text: String, style: PrompterTextStyle) {
         let width = bounds.width
         if let last = lastLaidOut, last.text == text, last.style == style, last.width == width { return }

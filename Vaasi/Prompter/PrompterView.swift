@@ -117,6 +117,9 @@ struct PrompterView: View {
                 .frame(width: 10)
                 .accessibilityIdentifier("prompter.resize.right")
             }
+            // Keep the side handles on the black edge: clicks on the clear
+            // margin outside the shape fall through to the window behind.
+            .padding(.horizontal, NotchShape().topRadius)
         }
     }
 
@@ -127,6 +130,7 @@ struct PrompterView: View {
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .fill(.black.opacity(0.88))
                 .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(.white.opacity(0.12)))
+                .gesture(WindowDragGesture())
             if preferences.showsVoiceBeam {
                 VoiceBeam(meter: controller.meter, color: preferences.beamColor)
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -336,7 +340,7 @@ struct RoundIconButton: View {
 struct ResizeHandle: View {
     let cursor: NSCursor
     let onDrag: (CGSize) -> Void
-    @State private var last: CGSize = .zero
+    @State private var last: CGPoint?
 
     var body: some View {
         Color.clear
@@ -347,12 +351,14 @@ struct ResizeHandle: View {
             .gesture(
                 DragGesture(minimumDistance: 1, coordinateSpace: .global)
                     .onChanged { value in
-                        let delta = CGSize(width: value.translation.width - last.width,
-                                           height: value.translation.height - last.height)
-                        last = value.translation
+                        // Track the pointer on screen: the window moves under it
+                        // while resizing, so window coordinates drift and overshoot.
+                        let now = NSEvent.mouseLocation
+                        let delta = last.map { CGSize(width: now.x - $0.x, height: $0.y - now.y) } ?? value.translation
+                        last = now
                         onDrag(delta)
                     }
-                    .onEnded { _ in last = .zero }
+                    .onEnded { _ in last = nil }
             )
     }
 }
